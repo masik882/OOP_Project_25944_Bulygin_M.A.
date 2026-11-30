@@ -27,12 +27,12 @@ bool readLine(std::string& line) {
         do {
             DWORD count = 0;
             if (!ReadConsoleW(input, buffer, 256, &count, nullptr) || count == 0) {
-                std::cin.setstate(std::ios::eofbit);
+                std::cin.setstate(std::ios::eofbit | std::ios::failbit);
                 return false;
             }
             wide.append(buffer, count);
             if (wide.front() == L'\x1a') {
-                std::cin.setstate(std::ios::eofbit);
+                std::cin.setstate(std::ios::eofbit | std::ios::failbit);
                 return false;
             }
         } while (wide.back() != L'\n');

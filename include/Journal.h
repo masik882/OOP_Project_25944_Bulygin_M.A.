@@ -68,6 +68,3 @@ private:
     std::vector<Subject> subjects_;
     std::vector<Grade> grades_;
 };
-
-Journal loadJournal();
-void saveJournal(const Journal& journal);

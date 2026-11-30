@@ -1,4 +1,4 @@
-#include "Journal.h"
+#include "Storage.h"
 
 #include <chrono>
 #include <filesystem>
@@ -10,19 +10,17 @@ const char* dataFile = "journal-simple.txt";
 const char* oldFile = "journal.txt";
 
 // защищаем разделитель и обратную косую черту внутри названий
-std::string escape(const std::string& text) {
-    std::string result;
+void writeEscaped(std::ostream& out, const std::string& text) {
     for (char c : text) {
         if (c == '\\' || c == ';') {
-            result += '\\';
+            out << '\\';
         }
         if (c == '\n') {
-            result += "\\n";
+            out << "\\n";
         } else {
-            result += c;
+            out << c;
         }
     }
-    return result;
 }
 
 std::vector<std::string> splitFields(const std::string& line) {
@@ -84,7 +82,7 @@ void readRecord(Journal& journal, const std::vector<std::string>& fields, bool o
 }
 
 // убираем символ возврата каретки в файлах с Windows-переносами
-bool readFileLine(std::ifstream& file, std::string& line) {
+bool readFileLine(std::istream& file, std::string& line) {
     if (!std::getline(file, line)) {
         return false;
     }
@@ -94,19 +92,11 @@ bool readFileLine(std::ifstream& file, std::string& line) {
     return true;
 }
 
-Journal loadJournal() {
+Journal readJournal(std::istream& file, const char* path, bool oldFormat) {
     Journal journal;
-    // при первом запуске можно подхватить старый журнал
-    bool hasNewFile = std::filesystem::exists(dataFile);
-    const char* path = hasNewFile ? dataFile : oldFile;
-    if (!hasNewFile && !std::filesystem::exists(oldFile)) {
-        return journal;
-    }
-
-    std::ifstream file(path);
     std::string line;
     if (!readFileLine(file, line) ||
-        line != (hasNewFile ? "#GRADEBOOK;2" : "#GRADEBOOK;1")) {
+        line != (oldFormat ? "#GRADEBOOK;1" : "#GRADEBOOK;2")) {
         throw std::runtime_error(std::string("Не удалось прочитать журнал ") + path + ".");
     }
 
@@ -117,7 +107,7 @@ Journal loadJournal() {
             continue;
         }
         try {
-            readRecord(journal, splitFields(line), !hasNewFile);
+            readRecord(journal, splitFields(line), oldFormat);
         } catch (const std::invalid_argument& error) {
             // добавляем имя файла и номер строки к сообщению об ошибке
             throw std::runtime_error(std::string("Ошибка в журнале ") + path +
@@ -131,6 +121,17 @@ Journal loadJournal() {
     return journal;
 }
 
+Journal loadJournal() {
+    // при первом запуске можно подхватить старый журнал
+    bool hasNewFile = std::filesystem::exists(dataFile);
+    const char* path = hasNewFile ? dataFile : oldFile;
+    if (!hasNewFile && !std::filesystem::exists(oldFile)) {
+        return Journal();
+    }
+    std::ifstream file(path);
+    return readJournal(file, path, !hasNewFile);
+}
+
 void saveJournal(const Journal& journal) {
     // готовый файл заменяет предыдущий только после успешной записи
     auto time = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -138,10 +139,14 @@ void saveJournal(const Journal& journal) {
     std::ofstream file(temporary);
     file << "#GRADEBOOK;2\n";
     for (const Student& student : journal.getStudents()) {
-        file << "STUDENT;" << student.getId() << ';' << escape(student.getName()) << '\n';
+        file << "STUDENT;" << student.getId() << ';';
+        writeEscaped(file, student.getName());
+        file << '\n';
     }
     for (const Subject& subject : journal.getSubjects()) {
-        file << "SUBJECT;" << subject.getId() << ';' << escape(subject.getName()) << '\n';
+        file << "SUBJECT;" << subject.getId() << ';';
+        writeEscaped(file, subject.getName());
+        file << '\n';
     }
     for (const Grade& grade : journal.getGrades()) {
         file << "GRADE;" << grade.getStudentId() << ';' << grade.getSubjectId() << ';' << grade.getValue() << '\n';

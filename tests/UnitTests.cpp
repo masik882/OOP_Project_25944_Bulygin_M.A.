@@ -1,0 +1,146 @@
+#include "Journal.h"
+#include "Reports.h"
+#include "Storage.h"
+
+#include <gtest/gtest.h>
+
+#include <climits>
+#include <sstream>
+#include <stdexcept>
+
+TEST(JournalTest, AssignsIdsAndAllowsIdenticalNames) {
+    Journal journal;
+    journal.addStudent("Анна Иванова", 8);
+    journal.addStudent("Анна Иванова", 3);
+    journal.addStudent("Иван Петров");
+    journal.addSubject("Математика", 4);
+    journal.addSubject("История", 2);
+    journal.addSubject("Физика");
+
+    ASSERT_EQ(journal.getStudents().size(), 3u);
+    ASSERT_EQ(journal.getSubjects().size(), 3u);
+    EXPECT_EQ(journal.getStudents()[2].getId(), 9);
+    EXPECT_EQ(journal.getSubjects()[2].getId(), 5);
+    EXPECT_EQ(journal.findStudent(8), 0);
+    EXPECT_EQ(journal.findStudent(3), 1);
+    EXPECT_EQ(journal.findSubject(2), 1);
+}
+
+TEST(JournalTest, RejectsInvalidOperationsWithoutChangingData) {
+    Journal journal;
+    journal.addStudent("Анна Иванова", 8);
+    journal.addSubject("Математика", 4);
+
+    EXPECT_THROW(journal.addStudent(" "), std::invalid_argument);
+    EXPECT_THROW(journal.addSubject("\t"), std::invalid_argument);
+    EXPECT_THROW(journal.addStudent("Пётр", -1), std::invalid_argument);
+    EXPECT_THROW(journal.addSubject("Русский язык", -1), std::invalid_argument);
+    EXPECT_THROW(journal.addStudent("Пётр", 8), std::invalid_argument);
+    EXPECT_THROW(journal.addSubject("Русский язык", 4), std::invalid_argument);
+    EXPECT_THROW(journal.addGrade(8, 4, 1), std::invalid_argument);
+    EXPECT_THROW(journal.addGrade(8, 4, 6), std::invalid_argument);
+    EXPECT_THROW(journal.addGrade(99, 4, 5), std::invalid_argument);
+    EXPECT_THROW(journal.addGrade(8, 99, 5), std::invalid_argument);
+    EXPECT_THROW(journal.removeStudent(99), std::invalid_argument);
+    EXPECT_THROW(journal.removeSubject(99), std::invalid_argument);
+    EXPECT_EQ(journal.getStudents().size(), 1u);
+    EXPECT_EQ(journal.getSubjects().size(), 1u);
+    EXPECT_TRUE(journal.getGrades().empty());
+}
+
+TEST(JournalTest, RejectsAutomaticIdWhenTheRangeIsExhausted) {
+    Journal journal;
+    journal.addStudent("Последний студент", INT_MAX);
+    journal.addSubject("Последняя дисциплина", INT_MAX);
+
+    EXPECT_THROW(journal.addStudent("Пётр"), std::invalid_argument);
+    EXPECT_THROW(journal.addSubject("Русский язык"), std::invalid_argument);
+}
+
+TEST(JournalTest, RemovesOnlyGradesLinkedToDeletedEntries) {
+    Journal journal;
+    journal.addStudent("Анна Иванова", 8);
+    journal.addStudent("Иван Петров", 3);
+    journal.addSubject("Математика", 4);
+    journal.addSubject("История", 2);
+    journal.addGrade(8, 4, 5);
+    journal.addGrade(3, 4, 4);
+    journal.addGrade(3, 2, 2);
+
+    journal.removeStudent(8);
+    EXPECT_EQ(journal.findStudent(8), -1);
+    EXPECT_EQ(journal.getGrades().size(), 2u);
+
+    journal.removeSubject(4);
+    EXPECT_EQ(journal.findSubject(4), -1);
+    ASSERT_EQ(journal.getGrades().size(), 1u);
+    const Grade& grade = journal.getGrades().front();
+    EXPECT_EQ(grade.getStudentId(), 3);
+    EXPECT_EQ(grade.getSubjectId(), 2);
+    EXPECT_EQ(grade.getValue(), 2);
+}
+
+TEST(ReportTest, TemplateMethodPrintsHeaderAndStudentAverages) {
+    Journal journal;
+    journal.addStudent("Анна Иванова", 1);
+    journal.addStudent("Иван Петров", 2);
+    journal.addSubject("Математика", 1);
+    journal.addSubject("История", 2);
+    journal.addSubject("Физика", 3);
+    journal.addGrade(1, 1, 5);
+    journal.addGrade(1, 1, 4);
+    journal.addGrade(1, 2, 2);
+    journal.addGrade(2, 1, 3);
+
+    StudentReport studentReport(journal, 1);
+    const Report& report = studentReport;
+    std::ostringstream output;
+    report.print(output);
+
+    EXPECT_EQ(output.str(),
+              "\nОтчёт об успеваемости\nАнна Иванова\n"
+              "Математика: 5 4 (средний балл: 4.50)\n"
+              "История: 2 (средний балл: 2.00)\n"
+              "Итоговый балл: 3.25\n");
+}
+
+TEST(ReportTest, PrintsMessageWhenThereAreNoGrades) {
+    Journal journal;
+    journal.addStudent("Пётр Сидоров", 3);
+    journal.addSubject("Математика", 1);
+    std::ostringstream output;
+
+    StudentReport(journal, 3).print(output);
+
+    EXPECT_EQ(output.str(), "\nОтчёт об успеваемости\nПётр Сидоров\nОценок пока нет.\n");
+}
+
+TEST(ReportTest, RejectsUnknownStudent) {
+    Journal journal;
+    std::ostringstream output;
+
+    EXPECT_THROW(StudentReport(journal, 99).print(output), std::invalid_argument);
+}
+
+// поток с правильным заголовком сообщает об ошибке на следующей строке
+class FailingBuffer : public std::stringbuf {
+public:
+    FailingBuffer() : std::stringbuf("#GRADEBOOK;2\r\n") {}
+
+protected:
+    int_type underflow() override {
+        throw std::runtime_error("Simulated read failure");
+    }
+};
+
+TEST(StorageTest, ReportsReadFailureAfterValidHeader) {
+    FailingBuffer buffer;
+    std::istream file(&buffer);
+
+    try {
+        readJournal(file, "broken.txt", false);
+        FAIL() << "Expected a file read error";
+    } catch (const std::runtime_error& error) {
+        EXPECT_STREQ(error.what(), "Ошибка чтения журнала broken.txt.");
+    }
+}

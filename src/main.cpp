@@ -1,6 +1,7 @@
 #include "Console.h"
 #include "Journal.h"
 #include "Reports.h"
+#include "Storage.h"
 
 #include <iostream>
 #include <sstream>
