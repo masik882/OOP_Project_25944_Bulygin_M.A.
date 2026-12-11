@@ -24,7 +24,7 @@ foreach(note IN LISTS notes)
     if(NOT result STREQUAL "0")
         message(FATAL_ERROR "gcov failed for ${note}\n${diagnostic}")
     endif()
-    # те же исходники могут быть собраны и для программы, и для тестов
+    # один файл может входить и в программу и в тесты
     string(REGEX REPLACE "[^\n]*:cannot open data file, assuming not executed\n?" "" diagnostic "${diagnostic}")
     if(diagnostic)
         message(WARNING "${diagnostic}")

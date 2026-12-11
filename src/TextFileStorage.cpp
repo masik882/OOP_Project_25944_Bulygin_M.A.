@@ -9,7 +9,7 @@
 const char* dataFile = "journal-simple.txt";
 const char* oldFile = "journal.txt";
 
-// защищаем разделитель и обратную косую черту внутри названий
+// записываем текст так чтобы специальные символы не ломали формат файла
 void writeEscaped(std::ostream& out, const std::string& text) {
     for (char c : text) {
         if (c == '\\' || c == ';') {
@@ -23,6 +23,7 @@ void writeEscaped(std::ostream& out, const std::string& text) {
     }
 }
 
+// разделяем строку на поля и восстанавливаем специальные символы
 std::vector<std::string> splitFields(const std::string& line) {
     std::vector<std::string> fields;
     std::string field;
@@ -46,6 +47,7 @@ std::vector<std::string> splitFields(const std::string& line) {
     return fields;
 }
 
+// читаем положительное целое число из поля
 int readPositiveNumber(const std::string& field) {
     std::istringstream input(field);
     int number;
@@ -56,7 +58,7 @@ int readPositiveNumber(const std::string& field) {
     return number;
 }
 
-// из старого формата берём имена, дисциплины и значения оценок
+// разбираем поля записи и добавляем её в журнал
 void readRecord(Journal& journal, const std::vector<std::string>& fields, bool oldFormat) {
     const std::string& type = fields[0];
     if (oldFormat && (type == "GROUP" || type == "TEACHER")) {
@@ -81,7 +83,7 @@ void readRecord(Journal& journal, const std::vector<std::string>& fields, bool o
     }
 }
 
-// убираем символ возврата каретки в файлах с Windows-переносами
+// читаем строку и убираем возврат каретки в конце
 bool readFileLine(std::istream& file, std::string& line) {
     if (!std::getline(file, line)) {
         return false;
@@ -92,6 +94,7 @@ bool readFileLine(std::istream& file, std::string& line) {
     return true;
 }
 
+// проверяем заголовок и собираем журнал из записей файла
 Journal readJournal(std::istream& file, const char* path, bool oldFormat) {
     Journal journal;
     std::string line;
@@ -121,8 +124,9 @@ Journal readJournal(std::istream& file, const char* path, bool oldFormat) {
     return journal;
 }
 
+// открываем новый или старый файл либо создаём пустой журнал
 Journal loadJournal() {
-    // при первом запуске можно подхватить старый журнал
+    // если нового файла нет пробуем открыть старый журнал
     bool hasNewFile = std::filesystem::exists(dataFile);
     const char* path = hasNewFile ? dataFile : oldFile;
     if (!hasNewFile && !std::filesystem::exists(oldFile)) {
@@ -132,9 +136,10 @@ Journal loadJournal() {
     return readJournal(file, path, !hasNewFile);
 }
 
+// записываем журнал во временный файл и заменяем им основной
 void saveJournal(const Journal& journal) {
-    // готовый файл заменяет предыдущий только после успешной записи
-    auto time = std::chrono::steady_clock::now().time_since_epoch().count();
+    // записываем данные во временный файл чтобы защитить журнал при сбое
+    std::chrono::steady_clock::rep time = std::chrono::steady_clock::now().time_since_epoch().count();
     std::string temporary = std::string(dataFile) + "." + std::to_string(time) + ".tmp";
     std::ofstream file(temporary);
     file << "#GRADEBOOK;2\n";

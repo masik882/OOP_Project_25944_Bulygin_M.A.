@@ -4,15 +4,17 @@
 #include <ostream>
 #include <stdexcept>
 
+// печатаем общий заголовок и вызываем печать содержимого
 void Report::print(std::ostream& out) const {
     out << "\nОтчёт об успеваемости\n";
     printBody(out);
 }
 
+// запоминаем журнал и номер студента для отчёта
 StudentReport::StudentReport(const Journal& journal, int studentId)
     : journal_(journal), studentId_(studentId) {}
 
-// показываем оценки и средний балл по каждой дисциплине
+// печатаем оценки и считаем средние баллы студента
 void StudentReport::printBody(std::ostream& out) const {
     int index = journal_.findStudent(studentId_);
     if (index == -1) {
@@ -39,6 +41,7 @@ void StudentReport::printBody(std::ostream& out) const {
         if (count > 0) {
             double average = sum / count;
             out << " (средний балл: " << average << ")\n";
+            // каждая дисциплина с оценками даёт один средний балл для итога
             total += average;
             ++subjectCount;
         }

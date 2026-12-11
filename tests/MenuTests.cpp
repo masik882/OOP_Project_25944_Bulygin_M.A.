@@ -16,7 +16,7 @@
 #include <windows.h>
 #endif
 
-// используем точку входа программы с другим именем, чтобы main предоставлял GoogleTest
+// переименовываем точку входа программы чтобы тесты могли вызвать её напрямую
 #define main gradebookMain
 #include "../src/main.cpp"
 #undef main
@@ -33,16 +33,18 @@ struct MenuResult {
 
 class RedirectConsole {
 public:
+    // подменяем консольные потоки для запуска с тестовыми командами
     RedirectConsole(std::istream& input, std::ostream& output, std::ostream& error)
         : input_(std::cin.rdbuf(input.rdbuf())), output_(std::cout.rdbuf(output.rdbuf())),
           error_(std::cerr.rdbuf(error.rdbuf())), flags_(std::cout.flags()),
           precision_(std::cout.precision()) {
 #ifdef _WIN32
-        // выбираем в Console.cpp тот же путь, что и при вводе из файла
+        // отключаем ввод с клавиатуры чтобы программа читала тестовый поток
         SetStdHandle(STD_INPUT_HANDLE, nullptr);
 #endif
     }
 
+    // восстанавливаем прежние потоки и настройки консоли
     ~RedirectConsole() {
         std::cin.rdbuf(input_);
         std::cout.rdbuf(output_);
@@ -69,6 +71,7 @@ private:
 #endif
 };
 
+// запускаем журнал с тестовым потоком и собираем результат
 MenuResult runApp(std::istream& input) {
     std::ostringstream output;
     std::ostringstream error;
@@ -77,11 +80,13 @@ MenuResult runApp(std::istream& input) {
     return {code, output.str(), error.str()};
 }
 
+// превращаем строку с командами в поток для запуска журнала
 MenuResult runApp(const std::string& commands) {
     std::istringstream input(commands);
     return runApp(input);
 }
 
+// проверяем чтение из потока и повторное чтение после конца ввода
 TEST(MenuInputTest, ReadsFromAStreamAndKeepsEofAfterTheInputEnds) {
     std::istringstream input("Физика\n");
     std::ostringstream output;
@@ -95,6 +100,7 @@ TEST(MenuInputTest, ReadsFromAStreamAndKeepsEofAfterTheInputEnds) {
     EXPECT_FALSE(readLine(line));
 }
 
+// записываем данные в тестовый файл
 void writeFile(const fs::path& path, const std::string& contents) {
     std::ofstream file(path, std::ios::binary);
     file << contents;
@@ -104,6 +110,7 @@ void writeFile(const fs::path& path, const std::string& contents) {
     }
 }
 
+// читаем всё содержимое тестового файла
 std::string readFile(const fs::path& path, std::ios::openmode mode = std::ios::in) {
     std::ifstream file(path, mode);
     if (!file) {
@@ -116,10 +123,11 @@ class MenuTest : public testing::Test {
 protected:
     const fs::path data_ = "journal-simple.txt";
 
+    // создаём отдельную рабочую папку для каждого теста
     void SetUp() override {
         previous_ = fs::current_path();
         const fs::path temp = fs::temp_directory_path();
-        auto time = std::chrono::steady_clock::now().time_since_epoch().count();
+        std::chrono::steady_clock::rep time = std::chrono::steady_clock::now().time_since_epoch().count();
         for (int suffix = 0; suffix < 20; ++suffix) {
             fs::path candidate = temp / ("gradebook-test-" + std::to_string(time) +
                                          "-" + std::to_string(suffix));
@@ -132,6 +140,7 @@ protected:
         FAIL() << "Could not create a unique temporary test directory";
     }
 
+    // возвращаем рабочую папку и удаляем временные файлы
     void TearDown() override {
         if (!folder_.empty()) {
             fs::current_path(previous_);
@@ -144,6 +153,7 @@ private:
     fs::path folder_;
 };
 
+// проверяем добавление записей и удаление связанных оценок после загрузки
 TEST_F(MenuTest, AddsListsAndReloadsDataThenRemovesLinkedGrades) {
     MenuResult result = runApp(
         "1\n4\n3\n6\n7\n8\n"
@@ -169,6 +179,7 @@ TEST_F(MenuTest, AddsListsAndReloadsDataThenRemovesLinkedGrades) {
     EXPECT_EQ(readFile(data_), "#GRADEBOOK;2\nSTUDENT;2;Иван Петров\nSUBJECT;2;История\n");
 }
 
+// проверяем возврат в меню после ошибок ввода
 TEST_F(MenuTest, ReturnsToTheMenuAfterInputErrors) {
     MenuResult result = runApp(
         "текст\n1x\n99\n2\n   \n5\n \t \n2\nАнна Иванова\n5\nИстория\n"
@@ -183,6 +194,47 @@ TEST_F(MenuTest, ReturnsToTheMenuAfterInputErrors) {
     EXPECT_EQ(readFile(data_), "#GRADEBOOK;2\nSTUDENT;1;Анна Иванова\nSUBJECT;1;История\nGRADE;1;1;5\n");
 }
 
+// проверяем изменение и удаление одной оценки среди одинаковых
+TEST_F(MenuTest, EditsAndDeletesOnlyTheSelectedGrade) {
+    writeFile(data_, "#GRADEBOOK;2\nSTUDENT;1;Анна\nSTUDENT;2;Иван\n"
+                     "SUBJECT;1;Математика\nSUBJECT;2;История\n"
+                     "GRADE;1;1;5\nGRADE;2;1;3\nGRADE;1;2;4\nGRADE;1;1;5\n");
+
+    const MenuResult edited = runApp("9\n1\n1\n2\n2\n8\n1\n0\n");
+    ASSERT_EQ(edited.code, 0) << edited.error;
+    EXPECT_NE(edited.output.find("1. 5\n2. 5\n"), std::string::npos);
+    EXPECT_NE(edited.output.find("Математика: 5 2 (средний балл: 3.50)"), std::string::npos);
+
+    const MenuResult deleted = runApp("10\n1\n1\n1\n8\n1\n0\n");
+    ASSERT_EQ(deleted.code, 0) << deleted.error;
+    EXPECT_NE(deleted.output.find("1. 5\n2. 2\n"), std::string::npos);
+    EXPECT_NE(deleted.output.find("Математика: 2 (средний балл: 2.00)"), std::string::npos);
+    EXPECT_EQ(readFile(data_), "#GRADEBOOK;2\nSTUDENT;1;Анна\nSTUDENT;2;Иван\n"
+                               "SUBJECT;1;Математика\nSUBJECT;2;История\n"
+                               "GRADE;2;1;3\nGRADE;1;2;4\nGRADE;1;1;2\n");
+}
+
+// проверяем сохранность оценок при ошибках и незавершённых командах
+TEST_F(MenuTest, LeavesGradesUnchangedAfterInvalidOrIncompleteChanges) {
+    const std::string original = "#GRADEBOOK;2\nSTUDENT;1;Анна\nSUBJECT;1;Математика\n"
+                                 "SUBJECT;2;История\nGRADE;1;1;5\n";
+    writeFile(data_, original);
+
+    const MenuResult result = runApp("9\n1\n2\n10\n1\n1\n0\n10\n1\n1\n2\n9\n1\n1\n1\n6\n0\n");
+    ASSERT_EQ(result.code, 0) << result.error;
+    EXPECT_NE(result.output.find("По этой дисциплине пока нет оценок."), std::string::npos);
+    EXPECT_NE(result.output.find("Оценка не найдена."), std::string::npos);
+    EXPECT_NE(result.output.find("Оценка должна быть от 2 до 5."), std::string::npos);
+    EXPECT_EQ(readFile(data_), original);
+
+    for (const char* commands : {"10\n", "10\n1\n", "10\n1\n1\n", "9\n1\n1\n1\n"}) {
+        SCOPED_TRACE(commands);
+        EXPECT_EQ(runApp(commands).code, 0);
+        EXPECT_EQ(readFile(data_), original);
+    }
+}
+
+// проверяем что незавершённое действие не записывается в файл
 TEST_F(MenuTest, StopsAtEofWithoutSavingAnIncompleteAction) {
     for (const char* commands : {"", "2\n", "5\n"}) {
         SCOPED_TRACE(commands);
@@ -199,6 +251,7 @@ TEST_F(MenuTest, StopsAtEofWithoutSavingAnIncompleteAction) {
     }
 }
 
+// проверяем импорт данных без изменения старого файла
 TEST_F(MenuTest, ImportsLegacyDataWithoutChangingItsFile) {
     const fs::path legacy = "journal.txt";
     const std::string original =
@@ -217,6 +270,7 @@ TEST_F(MenuTest, ImportsLegacyDataWithoutChangingItsFile) {
     EXPECT_NE(result.output.find("Итоговый балл: 5.00"), std::string::npos);
 }
 
+// проверяем сохранение переноса строки внутри имени
 TEST_F(MenuTest, PreservesEscapedNewlinesWhenSaving) {
     writeFile(data_, "#GRADEBOOK;2\nSTUDENT;1;First\\nLast\n");
     MenuResult result = runApp("1\n5\nИстория\n0\n");
@@ -225,11 +279,13 @@ TEST_F(MenuTest, PreservesEscapedNewlinesWhenSaving) {
     EXPECT_NE(readFile(data_).find("STUDENT;1;First\\nLast"), std::string::npos);
 }
 
+// проверяем сообщения об ошибках и сохранность повреждённых файлов
 TEST_F(MenuTest, ReportsMalformedFilesWithoutChangingThem) {
-    const struct {
+    struct MalformedFileCase {
         const char* contents;
         const char* reason;
-    } cases[] = {
+    };
+    const MalformedFileCase cases[] = {
         {"", "Не удалось прочитать"},
         {"#OTHER\n", "Не удалось прочитать"},
         {"#GRADEBOOK;2\nSTUDENT;x;Анна\n", "строка 2"},
@@ -241,7 +297,7 @@ TEST_F(MenuTest, ReportsMalformedFilesWithoutChangingThem) {
         {"#GRADEBOOK;2\nUNKNOWN;1;Имя\n", "строка 2"},
     };
 
-    for (const auto& test : cases) {
+    for (const MalformedFileCase& test : cases) {
         SCOPED_TRACE(test.contents);
         writeFile(data_, test.contents);
         MenuResult result = runApp("0\n");
@@ -252,12 +308,14 @@ TEST_F(MenuTest, ReportsMalformedFilesWithoutChangingThem) {
     }
 }
 
-// блокируем путь к файлу при первом чтении команды, после загрузки журнала
+// блокируем путь к файлу после загрузки журнала при чтении первой команды
 class SaveBlockedInput : public std::stringbuf {
 public:
+    // запоминаем путь который понадобится заблокировать
     explicit SaveBlockedInput(const fs::path& destination) : destination_(destination) {}
 
 protected:
+    // при первой попытке чтения блокируем файл и отдаём команду
     int_type underflow() override {
         if (started_) {
             return traits_type::eof();
@@ -274,6 +332,7 @@ private:
     bool started_ = false;
 };
 
+// проверяем сохранность данных и удаление временного файла при сбое записи
 TEST_F(MenuTest, KeepsDestinationAndCleansUpWhenSaveFails) {
     SaveBlockedInput buffer(data_);
     std::istream input(&buffer);
@@ -282,7 +341,7 @@ TEST_F(MenuTest, KeepsDestinationAndCleansUpWhenSaveFails) {
     EXPECT_EQ(result.code, 1);
     EXPECT_NE(result.error.find("Не удалось сохранить журнал"), std::string::npos);
     EXPECT_EQ(readFile(data_ / "existing.txt"), "original");
-    for (const auto& entry : fs::directory_iterator(fs::current_path())) {
+    for (const fs::directory_entry& entry : fs::directory_iterator(fs::current_path())) {
         EXPECT_NE(entry.path().extension(), ".tmp");
     }
 }

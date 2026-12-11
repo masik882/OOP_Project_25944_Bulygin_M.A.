@@ -4,10 +4,11 @@
 #include "Storage.h"
 
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 
-// читаем строку целиком, чтобы проверить, что в ней одно число
+// выводим подсказку и читаем одно целое число
 bool readNumber(const std::string& prompt, int& number) {
     std::cout << prompt;
     std::string line;
@@ -23,6 +24,7 @@ bool readNumber(const std::string& prompt, int& number) {
     return true;
 }
 
+// читаем имя или название и убираем пробелы по краям
 bool readName(const std::string& prompt, std::string& name) {
     std::cout << prompt;
     if (!readLine(name)) {
@@ -36,6 +38,7 @@ bool readName(const std::string& prompt, std::string& name) {
     return true;
 }
 
+// показываем номера и имена студентов
 void showStudents(const Journal& journal) {
     if (journal.getStudents().empty()) {
         std::cout << "Список студентов пуст.\n";
@@ -45,6 +48,7 @@ void showStudents(const Journal& journal) {
     }
 }
 
+// показываем номера и названия дисциплин
 void showSubjects(const Journal& journal) {
     if (journal.getSubjects().empty()) {
         std::cout << "Список дисциплин пуст.\n";
@@ -54,6 +58,7 @@ void showSubjects(const Journal& journal) {
     }
 }
 
+// запрашиваем имя и добавляем студента
 bool addStudent(Journal& journal) {
     std::string name;
     if (!readName("Имя и фамилия: ", name)) {
@@ -64,6 +69,7 @@ bool addStudent(Journal& journal) {
     return true;
 }
 
+// запрашиваем название и добавляем дисциплину
 bool addSubject(Journal& journal) {
     std::string name;
     if (!readName("Название дисциплины: ", name)) {
@@ -74,6 +80,7 @@ bool addSubject(Journal& journal) {
     return true;
 }
 
+// показываем список и проверяем введённый номер студента
 int selectStudent(const Journal& journal) {
     showStudents(journal);
     int id;
@@ -86,6 +93,7 @@ int selectStudent(const Journal& journal) {
     return id;
 }
 
+// показываем список и проверяем введённый номер дисциплины
 int selectSubject(const Journal& journal) {
     showSubjects(journal);
     int id;
@@ -98,6 +106,7 @@ int selectSubject(const Journal& journal) {
     return id;
 }
 
+// просим выбрать студента и удаляем его из журнала
 bool removeStudent(Journal& journal) {
     int id = selectStudent(journal);
     if (id == -1) {
@@ -107,6 +116,7 @@ bool removeStudent(Journal& journal) {
     return true;
 }
 
+// просим выбрать дисциплину и удаляем её из журнала
 bool removeSubject(Journal& journal) {
     int id = selectSubject(journal);
     if (id == -1) {
@@ -116,7 +126,7 @@ bool removeSubject(Journal& journal) {
     return true;
 }
 
-// оценку можно выставить только существующему студенту по выбранной дисциплине
+// запрашиваем студента и дисциплину и выставляем оценку
 bool addGrade(Journal& journal) {
     int student = selectStudent(journal);
     if (student == -1) {
@@ -135,6 +145,64 @@ bool addGrade(Journal& journal) {
     return true;
 }
 
+// показываем оценки по выбранной дисциплине и возвращаем позицию выбранной оценки
+std::optional<std::size_t> selectGrade(const Journal& journal) {
+    const int studentId = selectStudent(journal);
+    if (studentId == -1) {
+        return std::nullopt;
+    }
+    const int subjectId = selectSubject(journal);
+    if (subjectId == -1) {
+        return std::nullopt;
+    }
+
+    // запоминаем позиции подходящих оценок в общем списке журнала
+    std::vector<std::size_t> matches;
+    const std::vector<Grade>& grades = journal.getGrades();
+    for (std::size_t index = 0; index < grades.size(); ++index) {
+        const Grade& grade = grades[index];
+        if (grade.getStudentId() == studentId && grade.getSubjectId() == subjectId) {
+            matches.push_back(index);
+            std::cout << matches.size() << ". " << grade.getValue() << '\n';
+        }
+    }
+    if (matches.empty()) {
+        std::cout << "По этой дисциплине пока нет оценок.\n";
+        return std::nullopt;
+    }
+
+    int number;
+    if (!readNumber("Номер оценки в списке: ", number)) {
+        return std::nullopt;
+    }
+    if (number < 1 || static_cast<std::size_t>(number) > matches.size()) {
+        throw std::invalid_argument("Оценка не найдена.");
+    }
+    return matches[static_cast<std::size_t>(number - 1)];
+}
+
+// запрашиваем новое значение для выбранной оценки
+bool editGrade(Journal& journal) {
+    const std::optional<std::size_t> index = selectGrade(journal);
+    int value;
+    if (!index || !readNumber("Новая оценка (от 2 до 5): ", value)) {
+        return false;
+    }
+    journal.updateGrade(*index, value);
+    return true;
+}
+
+// просим выбрать оценку и удаляем её
+bool deleteGrade(Journal& journal) {
+    const std::optional<std::size_t> index = selectGrade(journal);
+    if (!index) {
+        return false;
+    }
+    journal.removeGrade(*index);
+    return true;
+}
+
+// печатаем отчёт по выбранному студенту
 void showReport(const Journal& journal) {
     int studentId = selectStudent(journal);
     if (studentId != -1) {
@@ -143,6 +211,7 @@ void showReport(const Journal& journal) {
     }
 }
 
+// показываем список команд журнала
 void printMenu() {
     std::cout << "\n1. Список студентов\n"
                  "2. Добавить студента\n"
@@ -152,9 +221,12 @@ void printMenu() {
                  "6. Удалить дисциплину\n"
                  "7. Выставить оценку\n"
                  "8. Отчёт об успеваемости\n"
+                 "9. Изменить оценку\n"
+                 "10. Удалить оценку\n"
                  "0. Выход\n";
 }
 
+// загружаем журнал и обрабатываем команды до выхода
 void runJournal() {
     initConsole();
     std::cout << "Электронный журнал\n";
@@ -178,6 +250,8 @@ void runJournal() {
                 case 6: changed = removeSubject(journal); break;
                 case 7: changed = addGrade(journal); break;
                 case 8: showReport(journal); break;
+                case 9: changed = editGrade(journal); break;
+                case 10: changed = deleteGrade(journal); break;
                 default: throw std::invalid_argument("Такого пункта нет.");
             }
         } catch (const std::invalid_argument& error) {
@@ -185,11 +259,13 @@ void runJournal() {
             std::cout << "Ошибка: " << error.what() << '\n';
         }
         if (changed) {
+            // сохраняем журнал после успешного изменения
             saveJournal(journal);
         }
     }
 }
 
+// запускаем консольный журнал и сообщаем об ошибках работы с файлом
 int main() {
     try {
         runJournal();

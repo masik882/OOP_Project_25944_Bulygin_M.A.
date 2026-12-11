@@ -6,12 +6,14 @@
 #include <windows.h>
 #endif
 
+// настраиваем вывод русского текста в консоли
 void initConsole() {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
 #endif
 }
 
+// читаем строку из консоли или из перенаправленного ввода
 bool readLine(std::string& line) {
     std::cout.flush();
     if (!std::cin) {
@@ -21,7 +23,7 @@ bool readLine(std::string& line) {
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode = 0;
     if (GetConsoleMode(input, &mode)) {
-        // Windows передаёт ввод с клавиатуры в UTF-16
+        // читаем русский текст из консоли и переводим его в utf-8
         std::wstring wide;
         wchar_t buffer[256];
         do {
