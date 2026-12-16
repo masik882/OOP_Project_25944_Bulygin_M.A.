@@ -251,28 +251,23 @@ TEST_F(MenuTest, StopsAtEofWithoutSavingAnIncompleteAction) {
     }
 }
 
-// проверяем импорт данных без изменения старого файла
-TEST_F(MenuTest, ImportsLegacyDataWithoutChangingItsFile) {
+// проверяем, что при отсутствии основного файла журнал начинается с пустого списка
+TEST_F(MenuTest, IgnoresLegacyFileAndSavesOnlyToCurrentFile) {
     const fs::path legacy = "journal.txt";
     const std::string original =
-        "#GRADEBOOK;1\r\n\r\nGROUP;3;Группа\r\nSUBJECT;4;Физика\r\n"
-        "TEACHER;2;Иван;Иванов;4\r\nSTUDENT;8;Пётр;Петров;3\r\n"
-        "GRADE;8;4;2;5;3;13.10.2026;Комментарий\r\n";
+        "#GRADEBOOK;1\r\nGROUP;3;Группа\r\nSTUDENT;8;Пётр;Петров;3\r\n";
     writeFile(legacy, original);
 
-    MenuResult result = runApp("8\n8\n2\nНовый студент\n0\n");
+    const MenuResult result = runApp("1\n2\nНовый студент\n0\n");
     ASSERT_EQ(result.code, 0) << result.error;
-    EXPECT_NE(result.output.find("Физика: 5 (средний балл: 5.00)"), std::string::npos);
-    EXPECT_NE(readFile(data_).find("STUDENT;9;Новый студент"), std::string::npos);
+    EXPECT_NE(result.output.find("Список студентов пуст."), std::string::npos);
+    EXPECT_EQ(readFile(data_), "#GRADEBOOK;2\nSTUDENT;1;Новый студент\n");
     EXPECT_EQ(readFile(legacy, std::ios::binary), original);
-    result = runApp("8\n8\n0\n");
-    ASSERT_EQ(result.code, 0) << result.error;
-    EXPECT_NE(result.output.find("Итоговый балл: 5.00"), std::string::npos);
 }
 
 // проверяем сохранение переноса строки внутри имени
 TEST_F(MenuTest, PreservesEscapedNewlinesWhenSaving) {
-    writeFile(data_, "#GRADEBOOK;2\nSTUDENT;1;First\\nLast\n");
+    writeFile(data_, "#GRADEBOOK;2\r\n\r\nSTUDENT;1;First\\nLast\r\n");
     MenuResult result = runApp("1\n5\nИстория\n0\n");
     ASSERT_EQ(result.code, 0) << result.error;
     EXPECT_NE(result.output.find("First\nLast"), std::string::npos);
@@ -288,6 +283,7 @@ TEST_F(MenuTest, ReportsMalformedFilesWithoutChangingThem) {
     const MalformedFileCase cases[] = {
         {"", "Не удалось прочитать"},
         {"#OTHER\n", "Не удалось прочитать"},
+        {"#GRADEBOOK;1\n", "Не удалось прочитать"},
         {"#GRADEBOOK;2\nSTUDENT;x;Анна\n", "строка 2"},
         {"#GRADEBOOK;2\nSTUDENT;0;Анна\n", "строка 2"},
         {"#GRADEBOOK;2\nSUBJECT;2X;Физика\n", "строка 2"},

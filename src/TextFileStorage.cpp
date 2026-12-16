@@ -6,8 +6,8 @@
 #include <sstream>
 #include <stdexcept>
 
-const char* dataFile = "journal-simple.txt";
-const char* oldFile = "journal.txt";
+constexpr char dataFile[] = "journal-simple.txt";
+constexpr char journalHeader[] = "#GRADEBOOK;2";
 
 // записываем текст так чтобы специальные символы не ломали формат файла
 void writeEscaped(std::ostream& out, const std::string& text) {
@@ -59,24 +59,16 @@ int readPositiveNumber(const std::string& field) {
 }
 
 // разбираем поля записи и добавляем её в журнал
-void readRecord(Journal& journal, const std::vector<std::string>& fields, bool oldFormat) {
+void readRecord(Journal& journal, const std::vector<std::string>& fields) {
     const std::string& type = fields[0];
-    if (oldFormat && (type == "GROUP" || type == "TEACHER")) {
-        return;
-    }
-
-    if (type == "STUDENT" && fields.size() == (oldFormat ? 5 : 3)) {
-        std::string name = fields[2];
-        if (oldFormat) {
-            name += " " + fields[3];
-        }
-        journal.addStudent(name, readPositiveNumber(fields[1]));
+    if (type == "STUDENT" && fields.size() == 3) {
+        journal.addStudent(fields[2], readPositiveNumber(fields[1]));
     } else if (type == "SUBJECT" && fields.size() == 3) {
         journal.addSubject(fields[2], readPositiveNumber(fields[1]));
-    } else if (type == "GRADE" && fields.size() == (oldFormat ? 8 : 4)) {
+    } else if (type == "GRADE" && fields.size() == 4) {
         int studentId = readPositiveNumber(fields[1]);
         int subjectId = readPositiveNumber(fields[2]);
-        int value = readPositiveNumber(fields[oldFormat ? 4 : 3]);
+        int value = readPositiveNumber(fields[3]);
         journal.addGrade(studentId, subjectId, value);
     } else {
         throw std::invalid_argument("Неизвестный тип записи или неверное число полей.");
@@ -95,11 +87,10 @@ bool readFileLine(std::istream& file, std::string& line) {
 }
 
 // проверяем заголовок и собираем журнал из записей файла
-Journal readJournal(std::istream& file, const char* path, bool oldFormat) {
+Journal readJournal(std::istream& file, const char* path) {
     Journal journal;
     std::string line;
-    if (!readFileLine(file, line) ||
-        line != (oldFormat ? "#GRADEBOOK;1" : "#GRADEBOOK;2")) {
+    if (!readFileLine(file, line) || line != journalHeader) {
         throw std::runtime_error(std::string("Не удалось прочитать журнал ") + path + ".");
     }
 
@@ -110,7 +101,7 @@ Journal readJournal(std::istream& file, const char* path, bool oldFormat) {
             continue;
         }
         try {
-            readRecord(journal, splitFields(line), oldFormat);
+            readRecord(journal, splitFields(line));
         } catch (const std::invalid_argument& error) {
             // добавляем имя файла и номер строки к сообщению об ошибке
             throw std::runtime_error(std::string("Ошибка в журнале ") + path +
@@ -124,16 +115,13 @@ Journal readJournal(std::istream& file, const char* path, bool oldFormat) {
     return journal;
 }
 
-// открываем новый или старый файл либо создаём пустой журнал
+// открываем файл журнала либо создаём пустой журнал
 Journal loadJournal() {
-    // если нового файла нет пробуем открыть старый журнал
-    bool hasNewFile = std::filesystem::exists(dataFile);
-    const char* path = hasNewFile ? dataFile : oldFile;
-    if (!hasNewFile && !std::filesystem::exists(oldFile)) {
-        return Journal();
+    if (!std::filesystem::exists(dataFile)) {
+        return {};
     }
-    std::ifstream file(path);
-    return readJournal(file, path, !hasNewFile);
+    std::ifstream file(dataFile);
+    return readJournal(file, dataFile);
 }
 
 // записываем журнал во временный файл и заменяем им основной
@@ -142,7 +130,7 @@ void saveJournal(const Journal& journal) {
     std::chrono::steady_clock::rep time = std::chrono::steady_clock::now().time_since_epoch().count();
     std::string temporary = std::string(dataFile) + "." + std::to_string(time) + ".tmp";
     std::ofstream file(temporary);
-    file << "#GRADEBOOK;2\n";
+    file << journalHeader << '\n';
     for (const Student& student : journal.getStudents()) {
         file << "STUDENT;" << student.getId() << ';';
         writeEscaped(file, student.getName());

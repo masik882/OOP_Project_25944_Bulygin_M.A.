@@ -150,7 +150,7 @@ TEST(StorageTest, ReportsReadFailureAfterValidHeader) {
     std::istream file(&buffer);
 
     try {
-        readJournal(file, "broken.txt", false);
+        readJournal(file, "broken.txt");
         FAIL() << "Expected a file read error";
     } catch (const std::runtime_error& error) {
         EXPECT_STREQ(error.what(), "Ошибка чтения журнала broken.txt.");
