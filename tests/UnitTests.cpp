@@ -20,8 +20,8 @@ TEST(JournalTest, AssignsIdsAndAllowsIdenticalNames) {
 
     ASSERT_EQ(journal.getStudents().size(), 3u);
     ASSERT_EQ(journal.getSubjects().size(), 3u);
-    EXPECT_EQ(journal.getStudents()[2].getId(), 9);
-    EXPECT_EQ(journal.getSubjects()[2].getId(), 5);
+    EXPECT_EQ(journal.getStudents()[2].getId(), 1);
+    EXPECT_EQ(journal.getSubjects()[2].getId(), 1);
     EXPECT_EQ(journal.findStudent(8), 0);
     EXPECT_EQ(journal.findStudent(3), 1);
     EXPECT_EQ(journal.findSubject(2), 1);
@@ -52,14 +52,58 @@ TEST(JournalTest, RejectsInvalidOperationsWithoutChangingData) {
     EXPECT_TRUE(journal.getGrades().empty());
 }
 
-// проверяем ошибку когда допустимые номера закончились
-TEST(JournalTest, RejectsAutomaticIdWhenTheRangeIsExhausted) {
+// проверяем назначение номера после записи с максимально допустимым номером
+TEST(JournalTest, HandlesMaximumIdWhenAddingNewEntries) {
     Journal journal;
     journal.addStudent("Последний студент", INT_MAX);
     journal.addSubject("Последняя дисциплина", INT_MAX);
 
-    EXPECT_THROW(journal.addStudent("Пётр"), std::invalid_argument);
-    EXPECT_THROW(journal.addSubject("Русский язык"), std::invalid_argument);
+    journal.addStudent("Пётр");
+    EXPECT_EQ(journal.findStudent(1), 1);
+    journal.addSubject("Русский язык");
+    EXPECT_EQ(journal.findSubject(1), 1);
+}
+
+// проверяем повторное использование номера без переноса оценок удалённого студента
+TEST(JournalTest, ReusesSmallestFreeStudentIdAfterDeletion) {
+    Journal journal;
+    journal.addStudent("Анна");
+    journal.addStudent("Иван");
+    journal.addStudent("Пётр");
+    journal.addSubject("Математика");
+    journal.addGrade(2, 1, 3);
+    journal.addGrade(3, 1, 5);
+
+    journal.removeStudent(2);
+    journal.addStudent("Мария");
+
+    ASSERT_EQ(journal.getStudents().size(), 3u);
+    EXPECT_EQ(journal.getStudents().back().getId(), 2);
+    EXPECT_EQ(journal.findStudent(3), 1);
+    ASSERT_EQ(journal.getGrades().size(), 1u);
+    EXPECT_EQ(journal.getGrades().front().getStudentId(), 3);
+    EXPECT_EQ(journal.getGrades().front().getValue(), 5);
+}
+
+// проверяем повторное использование номера без переноса оценок удалённой дисциплины
+TEST(JournalTest, ReusesSmallestFreeSubjectIdAfterDeletion) {
+    Journal journal;
+    journal.addStudent("Анна");
+    journal.addSubject("Математика");
+    journal.addSubject("История");
+    journal.addSubject("Физика");
+    journal.addGrade(1, 2, 3);
+    journal.addGrade(1, 3, 5);
+
+    journal.removeSubject(2);
+    journal.addSubject("Литература");
+
+    ASSERT_EQ(journal.getSubjects().size(), 3u);
+    EXPECT_EQ(journal.getSubjects().back().getId(), 2);
+    EXPECT_EQ(journal.findSubject(3), 1);
+    ASSERT_EQ(journal.getGrades().size(), 1u);
+    EXPECT_EQ(journal.getGrades().front().getSubjectId(), 3);
+    EXPECT_EQ(journal.getGrades().front().getValue(), 5);
 }
 
 // проверяем что при удалении остаются оценки других записей

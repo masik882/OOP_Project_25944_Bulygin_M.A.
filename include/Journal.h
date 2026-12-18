@@ -58,9 +58,9 @@ private:
 
 class Journal {
 public:
-    // добавляем студента и назначаем номер если он не указан
+    // добавляем студента и берём первый свободный номер если номер не указан
     void addStudent(const std::string& name, int id = 0);
-    // добавляем дисциплину и назначаем номер если он не указан
+    // добавляем дисциплину и берём первый свободный номер если номер не указан
     void addSubject(const std::string& name, int id = 0);
     // добавляем оценку студенту по указанной дисциплине
     void addGrade(int studentId, int subjectId, int value);

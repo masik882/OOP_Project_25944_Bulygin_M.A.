@@ -1,9 +1,24 @@
 #include "Journal.h"
 
+#include <algorithm>
 #include <climits>
 #include <stdexcept>
 
 namespace {
+
+// среди первых n плюс один номеров хотя бы один свободен
+template <typename Entry>
+int firstFreeId(const std::vector<Entry>& entries) {
+    std::vector<bool> used(entries.size(), false);
+    for (const Entry& entry : entries) {
+        const std::size_t position = static_cast<std::size_t>(entry.getId() - 1);
+        if (position < used.size()) {
+            used[position] = true;
+        }
+    }
+    const std::size_t nextId = static_cast<std::size_t>(std::find(used.begin(), used.end(), false) - used.begin()) + 1;
+    return nextId <= INT_MAX ? static_cast<int>(nextId) : 0;
+}
 
 // проверяем что оценка находится в диапазоне от 2 до 5
 void validateGradeValue(int value) {
@@ -40,17 +55,9 @@ void Journal::addStudent(const std::string& name, int id) {
         throw std::invalid_argument("Поле не может быть пустым.");
     }
     if (id == 0) {
-        // новому студенту даём номер больше всех занятых
-        for (const Student& student : students_) {
-            if (student.getId() > id) {
-                id = student.getId();
-            }
-        }
-        if (id == INT_MAX) {
-            throw std::invalid_argument("Не удалось назначить номер студента.");
-        }
-        ++id;
-    } else if (id < 0 || findStudent(id) != -1) {
+        id = firstFreeId(students_);
+    }
+    if (id <= 0 || findStudent(id) != -1) {
         throw std::invalid_argument("Недопустимый или повторяющийся номер студента.");
     }
 
@@ -63,16 +70,9 @@ void Journal::addSubject(const std::string& name, int id) {
         throw std::invalid_argument("Поле не может быть пустым.");
     }
     if (id == 0) {
-        for (const Subject& subject : subjects_) {
-            if (subject.getId() > id) {
-                id = subject.getId();
-            }
-        }
-        if (id == INT_MAX) {
-            throw std::invalid_argument("Не удалось назначить номер дисциплины.");
-        }
-        ++id;
-    } else if (id < 0 || findSubject(id) != -1) {
+        id = firstFreeId(subjects_);
+    }
+    if (id <= 0 || findSubject(id) != -1) {
         throw std::invalid_argument("Недопустимый или повторяющийся номер дисциплины.");
     }
 
